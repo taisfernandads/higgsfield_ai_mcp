@@ -11,9 +11,11 @@ from typing import Optional
 from dotenv import load_dotenv
 from fastmcp import FastMCP
 
-# Add parent directory to path for imports when run as script
-if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).parent.parent))
+# Make the package importable no matter how the server is launched
+# (as a script, as a module, or spawned by an MCP client from any working directory).
+_SRC_DIR = str(Path(__file__).resolve().parent.parent)
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
 
 try:
     from higgsfield_mcp.client import HiggsfieldClient
@@ -188,21 +190,17 @@ async def generate_video(
             "jobs": result["jobs"]
         }, indent=2)
     except Exception as e:
-        # Debug: capture more error details
-        import traceback
         return json.dumps({
             "success": False,
             "error": str(e),
             "error_type": type(e).__name__,
-            "traceback": traceback.format_exc(),
             "message": "Failed to start video generation",
-            "debug_info": {
+            "context": {
                 "image_url": image_url,
                 "motion_id": motion_id,
-                "model": model_map.get(quality, "dop-preview"),
+                "quality": quality,
                 "prompt_provided": bool(prompt),
-                "api_key_configured": bool(client.headers.get("hf-api-key")),
-                "api_key_preview": client.headers.get("hf-api-key", "")[:8] + "..." if client.headers.get("hf-api-key") else "NOT SET"
+                "credentials_configured": bool(client.headers.get("hf-api-key")) and bool(client.headers.get("hf-secret"))
             }
         }, indent=2)
 
@@ -274,12 +272,10 @@ async def generate_talking_head(
             "quality": quality
         }, indent=2)
     except Exception as e:
-        import traceback
         return json.dumps({
             "success": False,
             "error": str(e),
             "error_type": type(e).__name__,
-            "traceback": traceback.format_exc(),
             "message": "Failed to start talking head video generation"
         }, indent=2)
 
@@ -416,12 +412,19 @@ async def debug_credentials() -> str:
     Returns:
         Information about credential configuration
     """
+    api_key = client.headers.get("hf-api-key", "")
+    secret = client.headers.get("hf-secret", "")
+    placeholder = api_key.startswith("dummy-") or secret.startswith("dummy-")
+
     return json.dumps({
-        "api_key_configured": bool(client.headers.get("hf-api-key")),
-        "secret_configured": bool(client.headers.get("hf-secret")),
-        "api_key_preview": client.headers.get("hf-api-key", "")[:8] + "..." if client.headers.get("hf-api-key") else "NOT SET",
+        "api_key_configured": bool(api_key) and not api_key.startswith("dummy-"),
+        "secret_configured": bool(secret) and not secret.startswith("dummy-"),
+        "using_placeholder_credentials": placeholder,
         "base_url": client.base_url,
-        "headers_keys": list(client.headers.keys())
+        "hint": (
+            "Set HF_API_KEY and HF_SECRET in .env or as environment variables."
+            if placeholder else "Credentials loaded."
+        )
     }, indent=2)
 
 

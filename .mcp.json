@@ -1,14 +1,13 @@
 {
   "mcpServers": {
     "higgsfield": {
-      "command": "python",
+      "command": "python3",
       "args": [
-        "-m",
-        "higgsfield_mcp.server"
+        "src/higgsfield_mcp/server.py"
       ],
       "env": {
-        "HF_API_KEY": "${HF_API_KEY}",
-        "HF_SECRET": "${HF_SECRET}"
+        "HF_API_KEY": "${HF_API_KEY:-}",
+        "HF_SECRET": "${HF_SECRET:-}"
       }
     }
   }

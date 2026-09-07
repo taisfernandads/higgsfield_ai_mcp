@@ -139,40 +139,12 @@ class HiggsfieldClient:
                 "secret": webhook_secret or ""
             }
 
-        # Debug: write request/response to file
-        import json as json_module
-        debug_file = "/tmp/higgsfield_debug.txt"
-
-        try:
-            with open(debug_file, "a") as f:
-                f.write(f"\n{'='*80}\n")
-                f.write(f"REQUEST at {__import__('datetime').datetime.now()}\n")
-                f.write(f"Body: {json_module.dumps(request_body, indent=2)}\n")
-                f.flush()
-        except Exception as e:
-            # If debug fails, write error to another file
-            try:
-                with open("/tmp/higgsfield_debug_error.txt", "a") as f:
-                    f.write(f"Debug write error: {e}\n")
-                    f.flush()
-            except:
-                pass
-
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 f"{self.base_url}/v1/image2video/dop",
                 headers=self.headers,
                 json=request_body
             )
-
-            try:
-                with open(debug_file, "a") as f:
-                    f.write(f"RESPONSE status: {response.status_code}\n")
-                    f.write(f"RESPONSE body: {response.text}\n")
-                    f.flush()
-            except:
-                pass
-
             response.raise_for_status()
             return response.json()
 

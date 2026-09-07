@@ -62,7 +62,7 @@ See `HIGGSFIELD_VIDEO_GENERATION_GUIDE.md` in the parent directory for detailed 
 
    Pass credentials directly when running the server:
    ```bash
-   python -m higgsfield_mcp.server --api-key YOUR_KEY --secret YOUR_SECRET
+   python3 src/higgsfield_mcp/server.py --api-key YOUR_KEY --secret YOUR_SECRET
    ```
 
    Get your API keys from: https://cloud.higgsfield.ai/api-keys
@@ -71,86 +71,101 @@ See `HIGGSFIELD_VIDEO_GENERATION_GUIDE.md` in the parent directory for detailed 
 
 ### Local Development & Testing
 
-Test the server:
+The package lives under `src/`, so launch the server **by file path**. Running
+`python -m higgsfield_mcp.server` from the repository root fails with
+`ModuleNotFoundError: No module named 'higgsfield_mcp'`, because `src/` is not on
+`sys.path` — the entry point puts it there itself when the file is executed directly.
 
 ```bash
-# Run directly with Python
-python -m higgsfield_mcp.server
+# Run the server (recommended)
+python3 src/higgsfield_mcp/server.py
 
 # Or with command line arguments
-python -m higgsfield_mcp.server --api-key YOUR_KEY --secret YOUR_SECRET
+python3 src/higgsfield_mcp/server.py --api-key YOUR_KEY --secret YOUR_SECRET
 
-# Run in development mode with auto-reload (if using Poetry)
+# Development mode with auto-reload (if using Poetry)
 poetry shell
 fastmcp dev src/higgsfield_mcp/server.py
 ```
 
-### Claude Desktop Integration
+A healthy server answers the MCP handshake on stdout and prints nothing else there.
+You can verify it in one command:
 
-Add this server to your Claude Desktop configuration:
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
+  | python3 src/higgsfield_mcp/server.py
+```
 
-**macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-**Windows**: `%APPDATA%/Claude/claude_desktop_config.json`
+You should get a single line of JSON back. Anything else on stdout (a `print`, a banner,
+a stack trace) corrupts the JSON-RPC stream and the client will drop the connection.
 
-**Method 1: Using Python directly with environment variables (recommended)**
+### Claude Code Integration
+
+This repository ships a working `.mcp.json` at its root, so opening the project in
+Claude Code is enough — no extra configuration:
 
 ```json
 {
   "mcpServers": {
     "higgsfield": {
-      "command": "python",
-      "args": [
-        "-m",
-        "higgsfield_mcp.server"
-      ],
-      "cwd": "/absolute/path/to/higgsfield_ai_mcp",
+      "command": "python3",
+      "args": ["src/higgsfield_mcp/server.py"],
       "env": {
-        "HF_API_KEY": "${HF_API_KEY}",
-        "HF_SECRET": "${HF_SECRET}"
+        "HF_API_KEY": "${HF_API_KEY:-}",
+        "HF_SECRET": "${HF_SECRET:-}"
       }
     }
   }
 }
 ```
 
-**Method 2: Using command line arguments**
+The `:-` default matters: with a plain `${HF_API_KEY}`, an unset variable makes the
+whole server definition fail to resolve. With the default, an unset variable simply
+resolves to empty and credentials are read from `.env` instead.
+
+**Install the dependencies before the first run**, otherwise the server exits
+immediately and the client reports `CONNECTION_CLOSED`:
+
+```bash
+pip3 install -r requirements.txt
+```
+
+### Claude Desktop Integration
+
+**macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+**Windows**: `%APPDATA%/Claude/claude_desktop_config.json`
+
+Claude Desktop does not run from the project directory, so `cwd` is required here:
 
 ```json
 {
   "mcpServers": {
     "higgsfield": {
-      "command": "python",
-      "args": [
-        "-m",
-        "higgsfield_mcp.server",
-        "--api-key",
-        "${HF_API_KEY}",
-        "--secret",
-        "${HF_SECRET}"
-      ],
-      "cwd": "/absolute/path/to/higgsfield_ai_mcp"
+      "command": "python3",
+      "args": ["src/higgsfield_mcp/server.py"],
+      "cwd": "/absolute/path/to/higgsfield_ai_mcp",
+      "env": {
+        "HF_API_KEY": "${HF_API_KEY:-}",
+        "HF_SECRET": "${HF_SECRET:-}"
+      }
     }
   }
 }
 ```
 
-**Method 3: Using Poetry (if you installed with Poetry)**
+**Using Poetry instead:**
 
 ```json
 {
   "mcpServers": {
     "higgsfield": {
       "command": "/Users/YOUR_USERNAME/.local/bin/poetry",
-      "args": [
-        "run",
-        "python",
-        "-m",
-        "higgsfield_mcp.server"
-      ],
+      "args": ["run", "python", "src/higgsfield_mcp/server.py"],
       "cwd": "/absolute/path/to/higgsfield_ai_mcp",
       "env": {
-        "HF_API_KEY": "${HF_API_KEY}",
-        "HF_SECRET": "${HF_SECRET}"
+        "HF_API_KEY": "${HF_API_KEY:-}",
+        "HF_SECRET": "${HF_SECRET:-}"
       }
     }
   }
@@ -158,10 +173,12 @@ Add this server to your Claude Desktop configuration:
 ```
 
 **Notes**:
-- Replace `/absolute/path/to/higgsfield_ai_mcp` with the actual path to this directory
-- For Method 1 & 2, ensure `HF_API_KEY` and `HF_SECRET` are set in your shell environment
-- For Method 3 with Poetry, use the full path (no `~` expansion)
-- After adding the configuration, restart Claude Desktop
+- Replace `/absolute/path/to/higgsfield_ai_mcp` with the real path (no `~` expansion)
+- Use `python3`, not `python` — on macOS `python` often does not exist at all
+- Point the `command` at the interpreter of the environment where you installed the
+  dependencies (e.g. `/path/to/venv/bin/python`) if they are not installed globally
+- Restart the client after changing the configuration
+
 
 ### FastMCP Cloud Deployment
 
@@ -330,11 +347,29 @@ Add credits at: https://cloud.higgsfield.ai/credits
 - Add credits to your Higgsfield account
 - Visit: https://cloud.higgsfield.ai/credits
 
+### Server fails to connect (`CONNECTION_CLOSED`) or the client hangs on startup
+
+The server process dies before completing the MCP handshake, so the client waits on
+a dead pipe on every launch. Reproduce it directly — the error is always visible:
+
+```bash
+python3 src/higgsfield_mcp/server.py < /dev/null
+```
+
+Common causes, in the order they occur:
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `command not found: python` | macOS ships no bare `python` | Use `python3` in the config |
+| `No module named 'higgsfield_mcp'` | Launched via `-m` and `src/` is not on `sys.path` | Launch by file path: `python3 src/higgsfield_mcp/server.py` |
+| `No module named 'fastmcp'` / `'dotenv'` | Dependencies not installed for that interpreter | `pip3 install -r requirements.txt`, or point `command` at the venv's `python` |
+| Server definition fails to resolve | `${HF_API_KEY}` referenced while unset | Use `${HF_API_KEY:-}` so an unset variable resolves to empty |
+
 ### Server not appearing in Claude Desktop
 - Check the `cwd` path is absolute, not relative
 - Verify Poetry is installed and accessible
 - Restart Claude Desktop after config changes
-- Check Claude Desktop logs for errors
+- Check the client logs for errors
 
 ### Generation stuck in "queued"
 - Wait a few seconds and poll again
